@@ -1,0 +1,1614 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <!-- 檔案編碼設定提示：UTF-8 (請確保您的編輯器使用 UTF-8 儲存此檔案，以免中文出現亂碼) -->
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EFL 英語句型小考生成器</title>
+
+  <!-- 引入 Google Fonts：Inter、Noto Sans TC 與適合英語習寫考卷的 Andika 字體 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Andika:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+
+  <!-- 引入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- 引入 Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- 引入 localForage (用於本地瀏覽器／GitHub Pages 儲存) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+    }
+
+    /* 考卷專用英文字體：Andika 具備兒童易讀的單層 a 與 g */
+    .font-quiz-en {
+      font-family: 'Andika', 'Inter', sans-serif;
+    }
+
+    /* 考卷預覽紙張基礎設定 */
+    .print-page {
+      box-sizing: border-box;
+    }
+
+    /* 英文四線格樣式 (高對比，列印清晰) */
+    .four-line-grid {
+      position: relative;
+      width: 100%;
+      height: 44px;
+    }
+    .four-line-grid .line-top {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      border-top: 1px solid #9ca3af;
+    }
+    .four-line-grid .line-mid-upper {
+      position: absolute;
+      top: 33.33%;
+      left: 0;
+      right: 0;
+      border-top: 1px dashed #9ca3af;
+    }
+    .four-line-grid .line-base {
+      position: absolute;
+      top: 66.66%;
+      left: 0;
+      right: 0;
+      border-top: 1.5px solid #ef4444;
+    }
+    .four-line-grid .line-bottom {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      border-top: 1px solid #9ca3af;
+    }
+
+    /* 教師解答在四線格上的對齊樣式 */
+    .answer-on-four-line {
+      position: absolute;
+      left: 6px;
+      right: 6px;
+      top: 2px;
+      line-height: 29px;
+      font-size: 1.15rem;
+      color: #dc2626;
+      font-weight: 400;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 列印專用 CSS：隱藏無關 UI 並精準控制 A4 分頁 */
+    @media print {
+      body {
+        background-color: white !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      .hide-on-print {
+        display: none !important;
+      }
+      .print-wrapper {
+        padding: 0 !important;
+        margin: 0 !important;
+        max-width: none !important;
+        display: block !important;
+      }
+      #quiz-preview {
+        width: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        overflow: visible !important;
+        display: block !important;
+      }
+      .print-page {
+        width: 100% !important;
+        max-width: none !important;
+        min-height: 0 !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+        border: none !important;
+        aspect-ratio: auto !important;
+        page-break-after: always;
+        break-after: page;
+      }
+      .print-page:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+      @page {
+        size: A4 portrait;
+        margin: 14mm 15mm;
+      }
+    }
+
+    /* 頁面初始隱藏管理後台 */
+    #view-admin {
+      display: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-800">
+
+  <!-- ==================== 頂部導航列 (列印時隱藏) ==================== -->
+  <header class="bg-white shadow-sm border-b border-slate-200 hide-on-print sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6">
+      <div class="flex items-center justify-between h-16">
+        <div class="flex items-center space-x-2 sm:space-x-6">
+          <div class="flex items-center space-x-2 pr-2 sm:pr-4 border-r border-slate-200">
+            <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+              <i data-lucide="book-open-check" class="w-5 h-5"></i>
+            </div>
+            <div class="hidden sm:block">
+              <h1 class="text-base font-bold text-slate-900 leading-tight">EFL 英語句型小考生成器</h1>
+              <p class="text-xs text-slate-500">Sentence Pattern Quiz Studio</p>
+            </div>
+          </div>
+
+          <nav class="flex space-x-2 sm:space-x-6 h-16">
+            <button id="tab-generator" class="flex items-center px-3 sm:px-4 h-full border-b-2 font-medium text-sm sm:text-base transition-colors border-indigo-600 text-indigo-600">
+              <i data-lucide="file-text" class="w-4 h-4 sm:w-5 sm:h-5 mr-2"></i>
+              考卷生成器
+            </button>
+            <button id="tab-admin" class="flex items-center px-3 sm:px-4 h-full border-b-2 font-medium text-sm sm:text-base transition-colors border-transparent text-slate-500 hover:text-slate-800">
+              <i data-lucide="database" class="w-4 h-4 sm:w-5 sm:h-5 mr-2"></i>
+              後台句型庫管理
+            </button>
+          </nav>
+        </div>
+
+        <div id="storage-badge" class="hidden md:flex items-center text-xs font-medium px-3 py-1.5 rounded-full bg-slate-100 text-slate-600">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 mr-2"></span>
+          <span id="storage-status-text">本地儲存模式</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 print-wrapper">
+
+    <!-- ==================== 考卷生成器 (前端) ==================== -->
+    <div id="view-generator" class="flex flex-col lg:flex-row gap-6 lg:gap-8 items-start">
+
+      <!-- 左側控制面板 (列印時隱藏) -->
+      <aside class="w-full lg:w-[320px] xl:w-[340px] shrink-0 space-y-5 hide-on-print lg:sticky lg:top-24">
+        <div class="bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-200/80 space-y-5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-lg font-bold flex items-center text-slate-800">
+              <i data-lucide="sliders-horizontal" class="w-5 h-5 mr-2 text-indigo-600"></i>
+              考卷設定
+            </h2>
+            <span id="matched-count-badge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">
+              符合 0 題
+            </span>
+          </div>
+
+          <!-- 1. 出題題型 -->
+          <div>
+            <label class="block text-sm font-semibold text-slate-700 mb-2">測驗題型</label>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="quiz-mode-option cursor-pointer">
+                <input type="radio" name="quizMode" value="unscramble" checked class="peer sr-only" />
+                <div class="p-2.5 rounded-xl border border-slate-200 text-center text-sm font-medium text-slate-600 peer-checked:border-indigo-600 peer-checked:bg-indigo-50 peer-checked:text-indigo-700 hover:bg-slate-50 transition-all">
+                  句子重組
+                </div>
+              </label>
+              <label class="quiz-mode-option cursor-pointer">
+                <input type="radio" name="quizMode" value="translation" class="peer sr-only" />
+                <div class="p-2.5 rounded-xl border border-slate-200 text-center text-sm font-medium text-slate-600 peer-checked:border-indigo-600 peer-checked:bg-indigo-50 peer-checked:text-indigo-700 hover:bg-slate-50 transition-all">
+                  中翻英
+                </div>
+              </label>
+              <label class="quiz-mode-option cursor-pointer">
+                <input type="radio" name="quizMode" value="prompt" class="peer sr-only" />
+                <div class="p-2.5 rounded-xl border border-slate-200 text-center text-sm font-medium text-slate-600 peer-checked:border-indigo-600 peer-checked:bg-indigo-50 peer-checked:text-indigo-700 hover:bg-slate-50 transition-all">
+                  依提示／看圖
+                </div>
+              </label>
+              <label class="quiz-mode-option cursor-pointer">
+                <input type="radio" name="quizMode" value="fill-blank" class="peer sr-only" />
+                <div class="p-2.5 rounded-xl border border-slate-200 text-center text-sm font-medium text-slate-600 peer-checked:border-indigo-600 peer-checked:bg-indigo-50 peer-checked:text-indigo-700 hover:bg-slate-50 transition-all">
+                  句型填空
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <!-- 2. 範圍篩選 -->
+          <div class="space-y-3 pt-1 border-t border-slate-100">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">選擇年級</label>
+                <select id="filter-grade" class="w-full p-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"></select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">選擇學期</label>
+                <select id="filter-semester" class="w-full p-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"></select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">選擇單元</label>
+                <select id="filter-unit" class="w-full p-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"></select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">出題總數</label>
+                <select id="filter-count" class="w-full p-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+                  <option value="5">5 題</option>
+                  <option value="6">6 題</option>
+                  <option value="8">8 題</option>
+                  <option value="10">10 題</option>
+                  <option value="12">12 題</option>
+                  <option value="15">15 題</option>
+                  <option value="全部" selected>全部 (不限制)</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">自訂考卷標題 (選填)</label>
+              <input type="text" id="custom-quiz-title" placeholder="留空則自動依題型命名" class="w-full p-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none" />
+            </div>
+          </div>
+
+          <!-- 3. 格線與排版 -->
+          <div class="space-y-3 pt-3 border-t border-slate-100">
+            <label class="block text-sm font-semibold text-slate-700">填寫格線與排版</label>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex items-center space-x-2 cursor-pointer p-2.5 border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors">
+                <input type="radio" name="lineStyle" value="four-line" checked class="w-4 h-4 text-indigo-600 focus:ring-indigo-500" />
+                <span class="text-sm font-medium">英文四線格</span>
+              </label>
+              <label class="flex items-center space-x-2 cursor-pointer p-2.5 border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors">
+                <input type="radio" name="lineStyle" value="underline" class="w-4 h-4 text-indigo-600 focus:ring-indigo-500" />
+                <span class="text-sm font-medium">單一底線</span>
+              </label>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">每題作答行數</label>
+                <select id="line-rows" class="w-full p-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+                  <option value="1" selected>1 行 (一般句)</option>
+                  <option value="2">2 行 (長句／對話)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">每頁題數</label>
+                <select id="per-page" class="w-full p-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+                  <option value="auto" selected>自動排版</option>
+                  <option value="4">4 題 / 頁</option>
+                  <option value="5">5 題 / 頁</option>
+                  <option value="6">6 題 / 頁</option>
+                  <option value="8">8 題 / 頁</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. 輔助提示開關 -->
+          <div class="space-y-2.5 pt-3 border-t border-slate-100">
+            <label class="block text-sm font-semibold text-slate-700">題目顯示選項</label>
+            <label class="flex items-center justify-between cursor-pointer text-sm text-slate-600">
+              <span>顯示中文翻譯提示</span>
+              <input type="checkbox" id="opt-show-chinese" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500" />
+            </label>
+            <label class="flex items-center justify-between cursor-pointer text-sm text-slate-600">
+              <span>顯示輔助圖片 (若有上傳)</span>
+              <input type="checkbox" id="opt-show-image" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500" />
+            </label>
+            <label class="flex items-center justify-between cursor-pointer text-sm text-slate-600">
+              <span>重組題提供字首大寫提示</span>
+              <input type="checkbox" id="opt-keep-caps" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500" />
+            </label>
+            <label class="flex items-center justify-between cursor-pointer text-sm font-medium text-rose-600 pt-1">
+              <span class="flex items-center">
+                <i data-lucide="key-round" class="w-4 h-4 mr-1.5"></i>
+                教師參考解答模式
+              </span>
+              <input type="checkbox" id="opt-answer-key" class="w-4 h-4 rounded text-rose-600 focus:ring-rose-500" />
+            </label>
+          </div>
+
+          <!-- 5. 操作按鈕 -->
+          <div class="space-y-2.5 pt-3 border-t border-slate-100">
+            <button id="btn-generate" class="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white rounded-xl font-medium flex items-center justify-center transition-all shadow-sm">
+              <i data-lucide="shuffle" class="w-4 h-4 mr-2"></i>
+              <span id="btn-generate-text">隨機出題</span>
+            </button>
+            <button id="btn-print" class="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white rounded-xl font-medium flex items-center justify-center transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+              <i data-lucide="printer" class="w-4 h-4 mr-2"></i>
+              列印 A4 考卷
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 右側 A4 考卷預覽區 -->
+      <section id="quiz-preview" class="w-full flex-1 flex flex-col items-center overflow-x-auto space-y-8 pb-10">
+        <!-- 考卷內容將由 JS 動態生成 -->
+      </section>
+    </div>
+
+    <!-- ==================== 後台句型庫管理 (後台) ==================== -->
+    <div id="view-admin" class="space-y-8 hide-on-print max-w-6xl mx-auto">
+
+      <!-- 快捷工具列：載入範例與 JSON 備份 -->
+      <div class="bg-indigo-50/80 border border-indigo-100 p-4 sm:p-5 rounded-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div class="flex items-start sm:items-center space-x-3">
+          <div class="p-2 bg-indigo-100 text-indigo-600 rounded-xl shrink-0">
+            <i data-lucide="sparkles" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-indigo-950 text-sm sm:text-base">句型題庫快速管理</h3>
+            <p class="text-xs sm:text-sm text-indigo-700/80">支援一鍵匯入範例句型、JSON 檔案備份與還原；在英文句中加上 <code class="bg-white/80 px-1.5 py-0.5 rounded font-mono text-indigo-800">[中括號]</code> 可指定填空模式的挖空字詞。</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2 shrink-0">
+          <button id="btn-load-demo" class="px-3.5 py-2 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-sm font-medium flex items-center transition-colors shadow-sm">
+            <i data-lucide="wand-2" class="w-4 h-4 mr-1.5"></i>
+            載入範例句型
+          </button>
+          <button id="btn-export-json" class="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-sm font-medium flex items-center transition-colors shadow-sm">
+            <i data-lucide="download" class="w-4 h-4 mr-1.5"></i>
+            匯出備份
+          </button>
+          <label class="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-sm font-medium flex items-center cursor-pointer transition-colors shadow-sm">
+            <i data-lucide="upload" class="w-4 h-4 mr-1.5"></i>
+            匯入 JSON
+            <input type="file" id="input-import-json" accept="application/json" class="hidden" />
+          </label>
+        </div>
+      </div>
+
+      <!-- 新增／編輯句型表單 -->
+      <div class="bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-slate-200/80">
+        <div class="flex items-center justify-between mb-6">
+          <h2 id="form-title" class="text-xl font-bold flex items-center text-slate-800">
+            <i data-lucide="plus-circle" class="w-5 h-5 mr-2 text-indigo-600"></i>
+            新增句型至題庫
+          </h2>
+          <button id="btn-cancel-edit" type="button" class="hidden text-sm text-slate-500 hover:text-slate-800 px-3 py-1.5 rounded-lg hover:bg-slate-100 transition-colors">
+            取消編輯
+          </button>
+        </div>
+
+        <form id="sentence-form" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5 items-start">
+          <input type="hidden" id="edit-sentence-id" value="" />
+
+          <!-- 年級 -->
+          <div class="lg:col-span-3">
+            <label class="block text-sm font-medium text-slate-700 mb-1">年級</label>
+            <select id="input-grade" class="w-full p-2.5 border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+              <option value="一年級">一年級</option>
+              <option value="二年級">二年級</option>
+              <option value="三年級" selected>三年級</option>
+              <option value="四年級">四年級</option>
+              <option value="五年級">五年級</option>
+              <option value="六年級">六年級</option>
+              <option value="七年級">七年級 (國一)</option>
+              <option value="八年級">八年級 (國二)</option>
+              <option value="九年級">九年級 (國三)</option>
+            </select>
+          </div>
+
+          <!-- 學期 -->
+          <div class="lg:col-span-3">
+            <label class="block text-sm font-medium text-slate-700 mb-1">學期</label>
+            <select id="input-semester" class="w-full p-2.5 border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+              <option value="上學期" selected>上學期</option>
+              <option value="下學期">下學期</option>
+            </select>
+          </div>
+
+          <!-- 單元 -->
+          <div class="lg:col-span-3">
+            <label class="block text-sm font-medium text-slate-700 mb-1">單元 <span class="text-rose-500">*</span></label>
+            <input type="text" id="input-unit" placeholder="例: Unit 1" class="w-full p-2.5 border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none" required />
+          </div>
+
+          <!-- 句型標籤 -->
+          <div class="lg:col-span-3">
+            <label class="block text-sm font-medium text-slate-700 mb-1">句型重點標籤 (選填)</label>
+            <input type="text" id="input-pattern" placeholder="例: Wh- 問句 / 喜歡與否" class="w-full p-2.5 border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none" />
+          </div>
+
+          <!-- 正確英文句子 -->
+          <div class="md:col-span-2 lg:col-span-6">
+            <label class="block text-sm font-medium text-slate-700 mb-1">
+              英文正確句型解答 <span class="text-rose-500">*</span>
+            </label>
+            <input type="text" id="input-english" placeholder="例: What [is] your favorite [color]?" class="w-full p-2.5 border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none font-quiz-en text-base" required />
+            <p class="text-xs text-slate-400 mt-1">提示：用 [中括號] 標記想在「句型填空」中挖空的字，其餘題型會自動去除括號。</p>
+          </div>
+
+          <!-- 中文翻譯 -->
+          <div class="md:col-span-2 lg:col-span-6">
+            <label class="block text-sm font-medium text-slate-700 mb-1">
+              中文翻譯 (中翻英與提示用)
+            </label>
+            <input type="text" id="input-chinese" placeholder="例: 你最喜歡的顏色是什麼？" class="w-full p-2.5 border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none" />
+          </div>
+
+          <!-- 依提示作答 / 問句提示 -->
+          <div class="md:col-span-2 lg:col-span-7">
+            <label class="block text-sm font-medium text-slate-700 mb-1">
+              題目提示／對話問句 (「依提示／看圖」模式專用，選填)
+            </label>
+            <input type="text" id="input-prompt" placeholder="例: Q: Do you like apples? (請用肯定詳答) 或 提示詞: she / play basketball" class="w-full p-2.5 border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none" />
+          </div>
+
+          <!-- 輔助圖片上傳 (選填) -->
+          <div class="md:col-span-2 lg:col-span-5">
+            <label class="block text-sm font-medium text-slate-700 mb-1">上傳輔助圖片 (選填，適合看圖造句)</label>
+            <div class="flex items-center space-x-3">
+              <input type="file" id="input-image" accept="image/*" class="block w-full text-sm text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 border border-slate-200 rounded-xl p-1 transition-colors" />
+              <div id="image-preview-container" class="relative w-12 h-12 border border-slate-200 rounded-xl overflow-hidden flex items-center justify-center bg-slate-50 shrink-0 hidden">
+                <img id="image-preview" src="" alt="Preview" class="max-w-full max-h-full object-contain" />
+                <button type="button" id="btn-clear-image" class="absolute -top-0.5 -right-0.5 bg-rose-500 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px] hover:bg-rose-600" title="移除圖片">×</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="md:col-span-2 lg:col-span-12 flex justify-end pt-2">
+            <button type="submit" id="btn-submit-sentence" class="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition-colors shadow-sm flex items-center">
+              <i data-lucide="plus" class="w-4 h-4 mr-2"></i>
+              <span>新增至句型庫</span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- 現有句型庫列表 -->
+      <div class="bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-slate-200/80">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          <h2 class="text-xl font-bold flex items-center text-slate-800">
+            <i data-lucide="list-checks" class="w-5 h-5 mr-2 text-indigo-600"></i>
+            目前句型庫清單 (<span id="sentence-count">0</span> 筆)
+          </h2>
+          <div class="relative w-full sm:w-64">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input type="text" id="admin-search" placeholder="搜尋句子、中文或單元..." class="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none" />
+          </div>
+        </div>
+
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500">
+                <th class="p-3.5 font-semibold w-28">年級／單元</th>
+                <th class="p-3.5 font-semibold">英文句型與翻譯提示</th>
+                <th class="p-3.5 font-semibold w-20 text-center">圖片</th>
+                <th class="p-3.5 font-semibold w-28 text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody id="sentence-table-body" class="divide-y divide-slate-100 text-sm">
+              <!-- 列表內容將由 JS 動態生成 -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== 提示訊息 Toast (代替 alert) ==================== -->
+  <div id="toast" class="fixed bottom-6 right-6 bg-rose-600 text-white px-5 py-3 rounded-xl shadow-lg hidden transition-all duration-300 opacity-0 z-50 flex items-center text-sm font-medium max-w-md">
+    <i data-lucide="info" class="w-5 h-5 mr-2 shrink-0"></i>
+    <span id="toast-message">提示訊息</span>
+  </div>
+
+  <!-- ==================== 後台密碼輸入彈窗 ==================== -->
+  <div id="password-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs hidden flex items-center justify-center z-50 p-4">
+    <div class="bg-white p-6 rounded-2xl shadow-xl max-w-sm w-full border border-slate-100">
+      <h3 class="text-lg font-bold mb-2 flex items-center text-slate-800">
+        <i data-lucide="lock" class="w-5 h-5 mr-2 text-indigo-600"></i>
+        請輸入後台管理密碼
+      </h3>
+      <p class="text-xs text-slate-500 mb-4">輸入教師密碼以新增、編輯或管理句型題庫。</p>
+      <input type="password" id="admin-password-input" class="w-full p-2.5 border border-slate-200 rounded-xl mb-4 focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="請輸入密碼" />
+      <div class="flex justify-end space-x-2">
+        <button id="btn-cancel-pwd" class="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl text-sm font-medium transition-colors">取消</button>
+        <button id="btn-submit-pwd" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-medium transition-colors shadow-sm">確認登入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 自訂刪除確認彈窗 (代替 confirm) ==================== -->
+  <div id="confirm-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs hidden flex items-center justify-center z-50 p-4">
+    <div class="bg-white p-6 rounded-2xl shadow-xl max-w-sm w-full border border-slate-100">
+      <h3 class="text-lg font-bold mb-2 flex items-center text-slate-800">
+        <i data-lucide="trash-2" class="w-5 h-5 mr-2 text-rose-500"></i>
+        確認刪除此句型？
+      </h3>
+      <p id="confirm-modal-desc" class="text-sm text-slate-600 mb-5">刪除後將無法復原此筆句型資料。</p>
+      <div class="flex justify-end space-x-2">
+        <button id="btn-cancel-delete" class="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl text-sm font-medium transition-colors">取消</button>
+        <button id="btn-confirm-delete" class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-sm font-medium transition-colors shadow-sm">確定刪除</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // 初始化 Lucide Icons
+    lucide.createIcons();
+
+    // ==================== 應用程式狀態與儲存設定 ====================
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'efl-sentence-quiz-gen';
+
+    let app, db, auth, userId;
+    let isCloud = false;
+
+    let sentenceBank = [];
+    let currentQuiz = [];
+    let uploadedImageUrl = '';
+    let isAdmin = false;
+    let pendingDeleteId = null;
+    let toastTimer = null;
+
+    // 內建範例句型 (涵蓋國小常見句型，並示範 [中括號] 挖空語法)
+    const DEMO_SENTENCES = [
+      {
+        id: '1700000001001',
+        grade: '三年級',
+        semester: '上學期',
+        unit: 'Unit 1',
+        pattern: '詢問姓名',
+        english: 'What [is] your [name]?',
+        chinese: '你叫什麼名字？',
+        prompt: '提示詞：what / your / name',
+        image: ''
+      },
+      {
+        id: '1700000001002',
+        grade: '三年級',
+        semester: '上學期',
+        unit: 'Unit 1',
+        pattern: '自我介紹',
+        english: 'My [name] is [Amy].',
+        chinese: '我的名字是艾咪。',
+        prompt: 'Q: What is your name? (用 Amy 回答)',
+        image: ''
+      },
+      {
+        id: '1700000001003',
+        grade: '三年級',
+        semester: '上學期',
+        unit: 'Unit 2',
+        pattern: '詢問年齡',
+        english: 'How [old] are [you]?',
+        chinese: '你幾歲？',
+        prompt: '提示詞：how old / you',
+        image: ''
+      },
+      {
+        id: '1700000001004',
+        grade: '三年級',
+        semester: '上學期',
+        unit: 'Unit 2',
+        pattern: '回答年齡',
+        english: 'I am [nine] years [old].',
+        chinese: '我九歲。',
+        prompt: 'Q: How old are you? (用 nine 詳答)',
+        image: ''
+      },
+      {
+        id: '1700000001005',
+        grade: '四年級',
+        semester: '上學期',
+        unit: 'Unit 1',
+        pattern: '詢問喜好',
+        english: 'Do you [like] [apples]?',
+        chinese: '你喜歡蘋果嗎？',
+        prompt: '提示詞：do / you / like / apples',
+        image: ''
+      },
+      {
+        id: '1700000001006',
+        grade: '四年級',
+        semester: '上學期',
+        unit: 'Unit 1',
+        pattern: '現在進行式',
+        english: 'She is [reading] a [book] in the library.',
+        chinese: '她正在圖書館裡看書。',
+        prompt: 'Q: What is she doing? (提示：read a book / in the library)',
+        image: ''
+      }
+    ];
+
+    // 檢查是否有雲端 Firebase 環境設定，否則自動切換為本地 IndexedDB (localForage)
+    if (typeof __firebase_config !== 'undefined') {
+      try {
+        isCloud = true;
+        const firebaseConfig = JSON.parse(__firebase_config);
+        app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+        document.getElementById('storage-status-text').innerText = '雲端同步模式';
+        initFirebase();
+      } catch (e) {
+        console.error('Firebase 初始化失敗，將自動切換為本地儲存', e);
+        isCloud = false;
+        initLocalDB();
+      }
+    } else {
+      isCloud = false;
+      initLocalDB();
+    }
+
+    // ==================== 資料載入 (雲端／本地) ====================
+    async function initFirebase() {
+      try {
+        if (typeof __initial_auth_token !== 'undefined') {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+        userId = auth.currentUser?.uid;
+        loadSentencesCloud();
+      } catch (error) {
+        console.error('雲端認證失敗，改用本地儲存', error);
+        isCloud = false;
+        initLocalDB();
+      }
+    }
+
+    function loadSentencesCloud() {
+      if (!userId) return;
+      const colRef = collection(db, 'artifacts', appId, 'users', userId, 'sentenceBank');
+      onSnapshot(colRef, (snapshot) => {
+        sentenceBank = [];
+        snapshot.forEach(d => sentenceBank.push({ id: d.id, ...d.data() }));
+        sentenceBank.sort((a, b) => Number(b.id) - Number(a.id));
+        refreshAllViews();
+      }, (error) => {
+        console.error('雲端資料載入失敗', error);
+        showToast('雲端資料載入失敗');
+      });
+    }
+
+    async function initLocalDB() {
+      document.getElementById('storage-status-text').innerText = '本地瀏覽器儲存';
+      localforage.config({ name: 'EFL_Sentence_Quiz_Gen', storeName: 'sentence_bank' });
+      try {
+        const data = await localforage.getItem('sentenceBank');
+        sentenceBank = Array.isArray(data) ? data : [];
+        sentenceBank.sort((a, b) => Number(b.id) - Number(a.id));
+        refreshAllViews();
+      } catch (err) {
+        console.error('讀取本地資料庫失敗', err);
+        showToast('讀取本地資料庫失敗');
+      }
+    }
+
+    async function persistItem(item) {
+      if (isCloud && userId && db) {
+        const docRef = doc(collection(db, 'artifacts', appId, 'users', userId, 'sentenceBank'), item.id);
+        await setDoc(docRef, item);
+      } else {
+        const idx = sentenceBank.findIndex(s => s.id.toString() === item.id.toString());
+        if (idx >= 0) {
+          sentenceBank[idx] = item;
+        } else {
+          sentenceBank.push(item);
+        }
+        sentenceBank.sort((a, b) => Number(b.id) - Number(a.id));
+        await localforage.setItem('sentenceBank', sentenceBank);
+        refreshAllViews();
+      }
+    }
+
+    async function removeItem(id) {
+      if (isCloud && userId && db) {
+        const docRef = doc(db, 'artifacts', appId, 'users', userId, 'sentenceBank', id.toString());
+        await deleteDoc(docRef);
+      } else {
+        sentenceBank = sentenceBank.filter(s => s.id.toString() !== id.toString());
+        await localforage.setItem('sentenceBank', sentenceBank);
+        refreshAllViews();
+      }
+    }
+
+    function refreshAllViews() {
+      updateFiltersDropdown();
+      renderAdminTable();
+      generateQuiz(false); // 資料更新時保留當前設定重繪
+    }
+
+    // ==================== 輔助函式 ====================
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(message, isSuccess = false) {
+      const toast = document.getElementById('toast');
+      const toastMsg = document.getElementById('toast-message');
+      clearTimeout(toastTimer);
+
+      toast.className = `fixed bottom-6 right-6 text-white px-5 py-3 rounded-xl shadow-lg transition-all duration-300 z-50 flex items-center text-sm font-medium max-w-md ${isSuccess ? 'bg-emerald-600' : 'bg-rose-600'}`;
+      toastMsg.innerText = message;
+
+      toast.classList.remove('hidden');
+      requestAnimationFrame(() => toast.classList.remove('opacity-0'));
+
+      toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0');
+        setTimeout(() => toast.classList.add('hidden'), 300);
+      }, 3000);
+    }
+
+    // 去除句型中用於標記填空的 [中括號]，取得乾淨的標準英文句
+    function getCleanEnglish(rawSentence) {
+      return (rawSentence || '').replace(/\[([^\]]+)\]/g, '$1').replace(/\s+/g, ' ').trim();
+    }
+
+    // 圖片壓縮轉 Base64
+    function resizeImage(file, maxSize = 400) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = reject;
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onerror = reject;
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            let { width, height } = img;
+            if (width > height && width > maxSize) {
+              height = Math.round(height * (maxSize / width));
+              width = maxSize;
+            } else if (height > maxSize) {
+              width = Math.round(width * (maxSize / height));
+              height = maxSize;
+            }
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', 0.8));
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Fisher-Yates 洗牌演算法
+    function shuffleArray(array) {
+      const newArray = [...array];
+      for (let i = newArray.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [newArray[i], newArray[j]] = [newArray[j], newArray[i]];
+      }
+      return newArray;
+    }
+
+    // ==================== 句型出題核心演算法 ====================
+
+    /**
+     * 將英文句子拆解並打散為重組題詞彙 (Unscramble)
+     * - 智慧分離句尾標點 (. ? !)
+     * - 確保打散後順序不等於原句 (長度 > 1 時)
+     */
+    function buildUnscrambleTokens(rawSentence, keepCaps = true) {
+      const clean = getCleanEnglish(rawSentence);
+      if (!clean) return '';
+
+      // 拆出單字與標點 (保留縮寫如 don't, I'm)
+      const rawTokens = clean.match(/[A-Za-z0-9']+|[.,?!]/g) || clean.split(/\s+/);
+      let tokens = [...rawTokens];
+
+      // 若不保留句首大寫提示，將非專有名詞/非 "I" 的句首字轉為小寫
+      if (!keepCaps && tokens.length > 0) {
+        const first = tokens[0];
+        if (first !== 'I' && !/^I'/.test(first) && /^[A-Z][a-z]+$/.test(first)) {
+          tokens[0] = first.charAt(0).toLowerCase() + first.slice(1);
+        }
+      }
+
+      if (tokens.length <= 1) return tokens.join(' / ');
+
+      // 嘗試洗牌直到與原順序不同
+      let shuffled = shuffleArray(tokens);
+      let attempts = 0;
+      while (shuffled.join(' ') === tokens.join(' ') && attempts < 8) {
+        shuffled = shuffleArray(tokens);
+        attempts++;
+      }
+
+      return shuffled.join('  /  ');
+    }
+
+    /**
+     * 產生句型填空題 (Fill-in-the-blank)
+     * - 若教師在句子中使用 [word] 標記，優先挖空該字詞
+     * - 若未標記，自動智慧挖空 1~2 個關鍵實詞
+     */
+    function buildFillBlankHtml(rawSentence, showAnswerKey = false) {
+      const hasBrackets = /\[[^\]]+\]/.test(rawSentence);
+
+      if (hasBrackets) {
+        return escapeHtml(rawSentence).replace(/\[([^\]]+)\]/g, (_, word) => {
+          if (showAnswerKey) {
+            return `<span class="inline-block min-w-[72px] border-b-2 border-slate-800 text-center text-rose-600 font-bold px-2 mx-1">${word}</span>`;
+          }
+          const widthClass = word.length > 7 ? 'min-w-[110px]' : 'min-w-[78px]';
+          return `<span class="inline-block ${widthClass} border-b-2 border-slate-800 text-center text-transparent select-none px-2 mx-1">${word}</span>`;
+        });
+      }
+
+      // 自動挖空邏輯：挑選出長度 >= 3 的英文字詞挖空 1~2 個
+      const clean = getCleanEnglish(rawSentence);
+      const tokens = clean.split(/(\s+)/);
+      const candidateIndices = [];
+      tokens.forEach((tok, idx) => {
+        const pure = tok.replace(/[.,?!]/g, '');
+        if (/^[A-Za-z']{3,}$/.test(pure)) {
+          candidateIndices.push(idx);
+        }
+      });
+
+      const targetCount = candidateIndices.length >= 4 ? 2 : 1;
+      // 使用穩定方式挑選 (句中與句尾附近)
+      const picked = new Set();
+      if (candidateIndices.length > 0) {
+        const midIdx = candidateIndices[Math.floor(candidateIndices.length / 2)];
+        picked.add(midIdx);
+        if (targetCount === 2 && candidateIndices.length > 1) {
+          const secondIdx = candidateIndices[candidateIndices.length - 1];
+          if (secondIdx !== midIdx) picked.add(secondIdx);
+        }
+      }
+
+      return tokens.map((tok, idx) => {
+        if (!picked.has(idx)) return escapeHtml(tok);
+        const match = tok.match(/^([A-Za-z']+)([.,?!]*)$/);
+        if (!match) return escapeHtml(tok);
+        const [, word, punct] = match;
+        const safeWord = escapeHtml(word);
+        const safePunct = escapeHtml(punct);
+        if (showAnswerKey) {
+          return `<span class="inline-block min-w-[76px] border-b-2 border-slate-800 text-center text-rose-600 font-bold px-2 mx-0.5">${safeWord}</span>${safePunct}`;
+        }
+        return `<span class="inline-block min-w-[82px] border-b-2 border-slate-800 text-center text-transparent select-none px-2 mx-0.5">${safeWord}</span>${safePunct}`;
+      }).join('');
+    }
+
+    // ==================== 答題格線 HTML 生成 ====================
+    function getAnswerLinesHtml(lineStyle, rowCount, answerText, showAnswerKey) {
+      let html = '<div class="space-y-2.5 mt-2">';
+
+      // 若是 2 行且開啟教師解答模式，將長句自動切分方便檢視
+      let line1Answer = '';
+      let line2Answer = '';
+      if (showAnswerKey && answerText) {
+        if (rowCount === 2 && answerText.length > 46) {
+          const splitPos = answerText.lastIndexOf(' ', 46);
+          if (splitPos > 15) {
+            line1Answer = answerText.slice(0, splitPos);
+            line2Answer = answerText.slice(splitPos + 1);
+          } else {
+            line1Answer = answerText;
+          }
+        } else {
+          line1Answer = answerText;
+        }
+      }
+
+      for (let r = 0; r < rowCount; r++) {
+        const currentAns = r === 0 ? line1Answer : line2Answer;
+        if (lineStyle === 'four-line') {
+          html += `
+            <div class="four-line-grid">
+              <div class="line-top"></div>
+              <div class="line-mid-upper"></div>
+              <div class="line-base"></div>
+              <div class="line-bottom"></div>
+              ${currentAns ? `<div class="answer-on-four-line font-quiz-en">${escapeHtml(currentAns)}</div>` : ''}
+            </div>
+          `;
+        } else {
+          html += `
+            <div class="w-full h-10 flex items-end border-b-[1.5px] border-slate-800 pb-1">
+              ${currentAns ? `<span class="font-quiz-en text-lg text-rose-600 pl-1">${escapeHtml(currentAns)}</span>` : ''}
+            </div>
+          `;
+        }
+      }
+      html += '</div>';
+      return html;
+    }
+
+    // ==================== 篩選器與後台列表渲染 ====================
+    function updateFiltersDropdown() {
+      const gradeOrder = ['一年級', '二年級', '三年級', '四年級', '五年級', '六年級', '七年級', '八年級', '九年級'];
+      const uniqueGrades = [...new Set(sentenceBank.map(s => s.grade))].sort((a, b) => {
+        const ia = gradeOrder.indexOf(a);
+        const ib = gradeOrder.indexOf(b);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      });
+      const grades = ['全部', ...uniqueGrades];
+      const semesters = ['全部', ...new Set(sentenceBank.map(s => s.semester))];
+      const units = ['全部', ...new Set(sentenceBank.map(s => s.unit))];
+
+      const renderOptions = (arr, elementId) => {
+        const el = document.getElementById(elementId);
+        const currentValue = el.value;
+        el.innerHTML = arr.map(item => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('');
+        if (arr.includes(currentValue)) el.value = currentValue;
+      };
+
+      renderOptions(grades, 'filter-grade');
+      renderOptions(semesters, 'filter-semester');
+      renderOptions(units, 'filter-unit');
+    }
+
+    function renderAdminTable() {
+      const tbody = document.getElementById('sentence-table-body');
+      const keyword = (document.getElementById('admin-search').value || '').trim().toLowerCase();
+      document.getElementById('sentence-count').innerText = sentenceBank.length;
+
+      const filtered = sentenceBank.filter(item => {
+        if (!keyword) return true;
+        return (
+          (item.english || '').toLowerCase().includes(keyword) ||
+          (item.chinese || '').toLowerCase().includes(keyword) ||
+          (item.unit || '').toLowerCase().includes(keyword) ||
+          (item.pattern || '').toLowerCase().includes(keyword) ||
+          (item.prompt || '').toLowerCase().includes(keyword)
+        );
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="4" class="p-12 text-center text-slate-500">
+              ${sentenceBank.length === 0
+                ? '目前句型庫沒有任何資料，請從上方表單新增，或點擊「載入範例句型」快速開始。'
+                : '找不到符合搜尋條件的句型。'}
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(item => `
+        <tr class="hover:bg-slate-50/80 transition-colors">
+          <td class="p-3.5 align-top">
+            <div class="font-semibold text-slate-800">${escapeHtml(item.grade)}</div>
+            <div class="text-xs text-slate-500">${escapeHtml(item.semester)}</div>
+            <div class="mt-1.5 flex flex-wrap gap-1">
+              <span class="bg-indigo-50 text-indigo-700 px-2.5 py-0.5 rounded-full text-xs font-semibold">
+                ${escapeHtml(item.unit)}
+              </span>
+              ${item.pattern ? `<span class="bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full text-xs">${escapeHtml(item.pattern)}</span>` : ''}
+            </div>
+          </td>
+          <td class="p-3.5 align-top space-y-1">
+            <div class="font-quiz-en font-bold text-slate-900 text-base">${escapeHtml(item.english)}</div>
+            ${item.chinese ? `<div class="text-slate-600 text-sm">${escapeHtml(item.chinese)}</div>` : ''}
+            ${item.prompt ? `<div class="text-xs text-amber-700 bg-amber-50 inline-block px-2 py-0.5 rounded-md mt-1">提示：${escapeHtml(item.prompt)}</div>` : ''}
+          </td>
+          <td class="p-3.5 text-center align-middle">
+            ${item.image
+              ? `<div class="w-12 h-12 mx-auto bg-white border border-slate-200 rounded-lg flex items-center justify-center p-0.5 overflow-hidden"><img src="${item.image}" alt="句型附圖" class="max-w-full max-h-full object-contain" /></div>`
+              : `<span class="text-xs text-slate-300">無附圖</span>`}
+          </td>
+          <td class="p-3.5 text-center align-middle">
+            <div class="flex items-center justify-center space-x-1">
+              <button data-edit-id="${item.id}" class="btn-edit-sentence p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="編輯">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+              </button>
+              <button data-delete-id="${item.id}" class="btn-delete-sentence p-2 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors" title="刪除">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+              </button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+
+      // 綁定編輯與刪除按鈕
+      document.querySelectorAll('.btn-edit-sentence').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const id = e.currentTarget.getAttribute('data-edit-id');
+          startEditSentence(id);
+        });
+      });
+
+      document.querySelectorAll('.btn-delete-sentence').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const id = e.currentTarget.getAttribute('data-delete-id');
+          openDeleteConfirm(id);
+        });
+      });
+    }
+
+    // ==================== 考卷生成與預覽渲染 ====================
+    function getFilteredSentences() {
+      const filterGrade = document.getElementById('filter-grade').value;
+      const filterSemester = document.getElementById('filter-semester').value;
+      const filterUnit = document.getElementById('filter-unit').value;
+
+      return sentenceBank.filter(item => {
+        if (filterGrade && filterGrade !== '全部' && item.grade !== filterGrade) return false;
+        if (filterSemester && filterSemester !== '全部' && item.semester !== filterSemester) return false;
+        if (filterUnit && filterUnit !== '全部' && item.unit !== filterUnit) return false;
+        return true;
+      });
+    }
+
+    function generateQuiz(shouldReshuffle = true) {
+      const filtered = getFilteredSentences();
+      document.getElementById('matched-count-badge').innerText = `符合 ${filtered.length} 題`;
+
+      const filterCount = document.getElementById('filter-count').value;
+
+      if (shouldReshuffle || currentQuiz.length === 0) {
+        let pool = shuffleArray(filtered);
+        if (filterCount !== '全部') {
+          pool = pool.slice(0, parseInt(filterCount, 10));
+        }
+        // 為每題固定重組亂數結果，避免調整格線樣式時文字一直跳動
+        const keepCaps = document.getElementById('opt-keep-caps').checked;
+        currentQuiz = pool.map(item => ({
+          ...item,
+          _scrambled: buildUnscrambleTokens(item.english, keepCaps)
+        }));
+      } else {
+        // 僅重新篩選並保留合理順序
+        const filteredIds = new Set(filtered.map(f => f.id));
+        let pool = currentQuiz.filter(q => filteredIds.has(q.id));
+        if (pool.length === 0 && filtered.length > 0) {
+          pool = shuffleArray(filtered);
+        } else if (filtered.length > pool.length && (filterCount === '全部' || pool.length < parseInt(filterCount, 10))) {
+          pool = shuffleArray(filtered);
+        }
+        if (filterCount !== '全部') {
+          pool = pool.slice(0, parseInt(filterCount, 10));
+        }
+        const keepCaps = document.getElementById('opt-keep-caps').checked;
+        currentQuiz = pool.map(item => {
+          const latest = sentenceBank.find(s => s.id === item.id) || item;
+          return {
+            ...latest,
+            _scrambled: buildUnscrambleTokens(latest.english, keepCaps)
+          };
+        });
+      }
+
+      document.getElementById('btn-generate-text').innerText = `隨機出題 (${currentQuiz.length} 題)`;
+      document.getElementById('btn-print').disabled = currentQuiz.length === 0;
+
+      renderQuizPreview();
+    }
+
+    function renderQuizPreview() {
+      const container = document.getElementById('quiz-preview');
+      const quizMode = document.querySelector('input[name="quizMode"]:checked').value;
+      const lineStyle = document.querySelector('input[name="lineStyle"]:checked').value;
+      const lineRows = parseInt(document.getElementById('line-rows').value, 10);
+      const perPageSetting = document.getElementById('per-page').value;
+      const showChinese = document.getElementById('opt-show-chinese').checked;
+      const showImage = document.getElementById('opt-show-image').checked;
+      const showAnswerKey = document.getElementById('opt-answer-key').checked;
+      const customTitle = document.getElementById('custom-quiz-title').value.trim();
+
+      // 空狀態畫面 (提供快速體驗範例按鈕)
+      if (currentQuiz.length === 0) {
+        container.innerHTML = `
+          <div class="flex flex-col items-center justify-center py-16 px-6 text-center text-slate-500 hide-on-print w-full bg-white rounded-2xl border border-slate-200 shadow-sm">
+            <div class="w-16 h-16 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-4">
+              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-800 mb-1">尚未有符合條件的句型題目</h3>
+            <p class="text-sm text-slate-500 max-w-md mb-6">
+              ${sentenceBank.length === 0
+                ? '目前題庫還是空的，您可以直接載入 6 題國小英語範例句型立即體驗出題與 A4 排版效果，或切換至「後台句型庫管理」自行新增。'
+                : '請調整左側年級、學期或單元篩選條件。'}
+            </p>
+            ${sentenceBank.length === 0 ? `
+              <button id="btn-empty-load-demo" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium text-sm shadow-sm transition-colors flex items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mr-2"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72Z"/><path d="m14 7 3 3"/></svg>
+                載入範例句型立即預覽
+              </button>
+            ` : ''}
+          </div>
+        `;
+        const quickDemoBtn = document.getElementById('btn-empty-load-demo');
+        if (quickDemoBtn) {
+          quickDemoBtn.addEventListener('click', loadDemoSentences);
+        }
+        return;
+      }
+
+      // 依題型決定預設標題與作答說明
+      const modeMeta = {
+        'unscramble': {
+          title: '英語句型小考 — 句子重組',
+          instruction: '※ 請將下列字詞重新排列，寫出正確的英文句子（注意大小寫與標點符號）。'
+        },
+        'translation': {
+          title: '英語句型小考 — 中翻英',
+          instruction: '※ 請依中文意思，在格線上寫出正確的英文句子（注意大小寫與標點符號）。'
+        },
+        'prompt': {
+          title: '英語句型小考 — 依提示作答',
+          instruction: '※ 請根據題目提示或圖片內容，寫出完整的英文句子。'
+        },
+        'fill-blank': {
+          title: '英語句型小考 — 句型填空',
+          instruction: '※ 請依據句意在空格中填入正確的英文單字，並可於下方練習抄寫完整句子。'
+        }
+      };
+
+      const meta = modeMeta[quizMode] || modeMeta.unscramble;
+      const paperTitle = customTitle || meta.title;
+
+      // 計算每頁題數
+      let questionsPerPage = 6;
+      if (perPageSetting === 'auto') {
+        if (quizMode === 'fill-blank' && lineRows === 1) {
+          questionsPerPage = 6;
+        } else {
+          questionsPerPage = lineRows === 2 ? 4 : 6;
+        }
+      } else {
+        questionsPerPage = parseInt(perPageSetting, 10);
+      }
+
+      const pages = [];
+      for (let i = 0; i < currentQuiz.length; i += questionsPerPage) {
+        pages.push(currentQuiz.slice(i, i + questionsPerPage));
+      }
+
+      const filterGrade = document.getElementById('filter-grade').value;
+      const filterUnit = document.getElementById('filter-unit').value;
+      const gradeText = filterGrade === '全部' ? '' : filterGrade;
+      const unitBadge = filterUnit && filterUnit !== '全部' ? ` (${filterUnit})` : '';
+
+      let html = '';
+      pages.forEach((pageData, pageIndex) => {
+        const pageIndicator = pages.length > 1
+          ? `<span class="text-base font-normal ml-2 tracking-normal text-slate-500">(P. ${pageIndex + 1}/${pages.length})</span>`
+          : '';
+        const answerKeyBadge = showAnswerKey
+          ? `<span class="ml-2 inline-block align-middle text-xs font-bold px-2.5 py-0.5 rounded-md bg-rose-100 text-rose-700 border border-rose-300 tracking-normal">教師解答卷</span>`
+          : '';
+        const scoreSection = pageIndex === 0
+          ? `<div class="shrink-0">分數：<span class="inline-block w-20 border-b border-slate-800 text-center text-rose-600 text-xl font-bold"></span></div>`
+          : `<div class="w-20"></div>`;
+
+        html += `
+          <div class="print-page bg-white shadow-xl w-full max-w-[210mm] min-h-[297mm] p-8 sm:p-11 md:p-12 relative border border-slate-200 rounded-sm flex flex-col">
+            <!-- 考卷表頭 -->
+            <div class="border-b-2 border-slate-800 pb-3.5 mb-4 shrink-0">
+              <h1 class="text-2xl sm:text-3xl font-bold text-center mb-3.5 tracking-wider text-slate-900">
+                ${escapeHtml(paperTitle)}${escapeHtml(unitBadge)}${pageIndicator}${answerKeyBadge}
+              </h1>
+              <div class="flex flex-wrap justify-between items-end gap-y-2 text-sm sm:text-base font-medium text-slate-800">
+                <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+                  <span>年級：<span class="inline-block w-16 border-b border-slate-800 text-center">${escapeHtml(gradeText)}</span></span>
+                  <span>班級：<span class="inline-block w-14 border-b border-slate-800"></span></span>
+                  <span>座號：<span class="inline-block w-12 border-b border-slate-800"></span></span>
+                  <span>姓名：<span class="inline-block w-28 border-b border-slate-800"></span></span>
+                </div>
+                ${scoreSection}
+              </div>
+            </div>
+
+            <!-- 作答說明 (僅第 1 頁顯示) -->
+            ${pageIndex === 0 ? `
+              <div class="mb-5 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2 shrink-0">
+                ${escapeHtml(meta.instruction)}
+              </div>
+            ` : '<div class="mb-3"></div>'}
+
+            <!-- 題目單欄列表 -->
+            <div class="flex-grow flex flex-col justify-start space-y-6">
+        `;
+
+        pageData.forEach((item, index) => {
+          const globalIndex = pageIndex * questionsPerPage + index + 1;
+          const cleanAnswer = getCleanEnglish(item.english);
+          const hasImg = showImage && item.image;
+
+          // 依據不同題型產生題幹區塊
+          let questionStemHtml = '';
+
+          if (quizMode === 'unscramble') {
+            questionStemHtml = `
+              <div class="font-quiz-en text-lg text-slate-900 font-medium tracking-wide leading-relaxed">
+                ${escapeHtml(item._scrambled)}
+              </div>
+              ${showChinese && item.chinese ? `<div class="text-sm text-slate-600 mt-0.5">（${escapeHtml(item.chinese)}）</div>` : ''}
+            `;
+          } else if (quizMode === 'translation') {
+            questionStemHtml = `
+              <div class="text-lg text-slate-900 font-medium leading-relaxed">
+                ${escapeHtml(item.chinese || '（此題尚未填寫中文翻譯，請至後台補充）')}
+              </div>
+              ${item.pattern ? `<div class="text-xs text-slate-500 mt-0.5">句型提示：${escapeHtml(item.pattern)}</div>` : ''}
+            `;
+          } else if (quizMode === 'prompt') {
+            const promptText = item.prompt || (item.chinese ? `請寫出英文：${item.chinese}` : '請依圖片寫出完整英文句子');
+            questionStemHtml = `
+              <div class="text-base sm:text-lg text-slate-900 font-medium leading-relaxed font-quiz-en">
+                ${escapeHtml(promptText)}
+              </div>
+              ${showChinese && item.chinese && item.prompt ? `<div class="text-sm text-slate-600 mt-0.5">（${escapeHtml(item.chinese)}）</div>` : ''}
+            `;
+          } else if (quizMode === 'fill-blank') {
+            questionStemHtml = `
+              <div class="font-quiz-en text-lg sm:text-xl text-slate-900 leading-loose">
+                ${buildFillBlankHtml(item.english, showAnswerKey)}
+              </div>
+              ${showChinese && item.chinese ? `<div class="text-sm text-slate-600 mt-1">（${escapeHtml(item.chinese)}）</div>` : ''}
+            `;
+          }
+
+          // 格線區塊：在填空題中提供格線方便學生重寫整句 (或練習書寫)
+          const answerLines = getAnswerLinesHtml(lineStyle, lineRows, cleanAnswer, showAnswerKey);
+
+          html += `
+            <div class="break-inside-avoid flex items-start gap-3.5">
+              <div class="font-bold text-lg text-slate-900 w-7 shrink-0 pt-0.5">${globalIndex}.</div>
+
+              ${hasImg ? `
+                <div class="w-24 h-24 border border-slate-300 rounded-xl overflow-hidden shrink-0 flex items-center justify-center bg-white p-1 mt-0.5">
+                  <img src="${item.image}" alt="題目附圖" class="max-w-full max-h-full object-contain" />
+                </div>
+              ` : ''}
+
+              <div class="flex-1 min-w-0">
+                ${questionStemHtml}
+                ${answerLines}
+              </div>
+            </div>
+          `;
+        });
+
+        html += `
+            </div>
+          </div>
+        `;
+      });
+
+      container.innerHTML = html;
+    }
+
+    // ==================== 範例載入、編輯與表單處理 ====================
+    async function loadDemoSentences() {
+      try {
+        let added = 0;
+        for (const demo of DEMO_SENTENCES) {
+          const exists = sentenceBank.some(s => getCleanEnglish(s.english) === getCleanEnglish(demo.english));
+          if (!exists) {
+            const newItem = { ...demo, id: (Date.now() + added).toString() };
+            await persistItem(newItem);
+            added++;
+          }
+        }
+        if (added > 0) {
+          showToast(`已成功載入 ${added} 筆範例句型！`, true);
+        } else {
+          showToast('範例句型已經存在於題庫中囉！', true);
+        }
+      } catch (err) {
+        console.error('載入範例失敗', err);
+        showToast('載入範例句型失敗');
+      }
+    }
+
+    function startEditSentence(id) {
+      const target = sentenceBank.find(s => s.id.toString() === id.toString());
+      if (!target) return;
+
+      document.getElementById('edit-sentence-id').value = target.id;
+      document.getElementById('input-grade').value = target.grade || '三年級';
+      document.getElementById('input-semester').value = target.semester || '上學期';
+      document.getElementById('input-unit').value = target.unit || '';
+      document.getElementById('input-pattern').value = target.pattern || '';
+      document.getElementById('input-english').value = target.english || '';
+      document.getElementById('input-chinese').value = target.chinese || '';
+      document.getElementById('input-prompt').value = target.prompt || '';
+
+      uploadedImageUrl = target.image || '';
+      if (uploadedImageUrl) {
+        document.getElementById('image-preview').src = uploadedImageUrl;
+        document.getElementById('image-preview-container').classList.remove('hidden');
+      } else {
+        document.getElementById('image-preview').src = '';
+        document.getElementById('image-preview-container').classList.add('hidden');
+      }
+
+      document.getElementById('form-title').innerHTML = `
+        <i data-lucide="pencil" class="w-5 h-5 mr-2 text-amber-500"></i>
+        編輯句型內容
+      `;
+      document.getElementById('btn-submit-sentence').innerHTML = `
+        <i data-lucide="save" class="w-4 h-4 mr-2"></i>
+        <span>儲存修改</span>
+      `;
+      document.getElementById('btn-cancel-edit').classList.remove('hidden');
+      lucide.createIcons();
+
+      // 平滑捲動到表單上方
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function resetSentenceForm() {
+      document.getElementById('sentence-form').reset();
+      document.getElementById('edit-sentence-id').value = '';
+      uploadedImageUrl = '';
+      document.getElementById('image-preview').src = '';
+      document.getElementById('image-preview-container').classList.add('hidden');
+
+      document.getElementById('form-title').innerHTML = `
+        <i data-lucide="plus-circle" class="w-5 h-5 mr-2 text-indigo-600"></i>
+        新增句型至題庫
+      `;
+      document.getElementById('btn-submit-sentence').innerHTML = `
+        <i data-lucide="plus" class="w-4 h-4 mr-2"></i>
+        <span>新增至句型庫</span>
+      `;
+      document.getElementById('btn-cancel-edit').classList.add('hidden');
+      lucide.createIcons();
+    }
+
+    function openDeleteConfirm(id) {
+      const target = sentenceBank.find(s => s.id.toString() === id.toString());
+      pendingDeleteId = id;
+      document.getElementById('confirm-modal-desc').innerText = target
+        ? `確定要刪除「${getCleanEnglish(target.english)}」嗎？刪除後無法復原。`
+        : '確定要刪除此筆句型資料嗎？';
+      document.getElementById('confirm-modal').classList.remove('hidden');
+    }
+
+    // ==================== 事件監聽綁定 ====================
+
+    // 頁籤切換
+    function openAdminTab() {
+      document.getElementById('view-generator').style.display = 'none';
+      document.getElementById('view-admin').style.display = 'block';
+      const tabAdmin = document.getElementById('tab-admin');
+      const tabGen = document.getElementById('tab-generator');
+      tabAdmin.classList.add('border-indigo-600', 'text-indigo-600');
+      tabAdmin.classList.remove('border-transparent', 'text-slate-500');
+      tabGen.classList.add('border-transparent', 'text-slate-500');
+      tabGen.classList.remove('border-indigo-600', 'text-indigo-600');
+    }
+
+    document.getElementById('tab-generator').addEventListener('click', (e) => {
+      document.getElementById('view-generator').style.display = 'flex';
+      document.getElementById('view-admin').style.display = 'none';
+      const tabGen = e.currentTarget;
+      const tabAdmin = document.getElementById('tab-admin');
+      tabGen.classList.add('border-indigo-600', 'text-indigo-600');
+      tabGen.classList.remove('border-transparent', 'text-slate-500');
+      tabAdmin.classList.add('border-transparent', 'text-slate-500');
+      tabAdmin.classList.remove('border-indigo-600', 'text-indigo-600');
+    });
+
+    document.getElementById('tab-admin').addEventListener('click', () => {
+      if (isAdmin) {
+        openAdminTab();
+      } else {
+        document.getElementById('password-modal').classList.remove('hidden');
+        setTimeout(() => document.getElementById('admin-password-input').focus(), 50);
+      }
+    });
+
+    // 後台密碼彈窗 (保留原設定密碼 lmps0309)
+    document.getElementById('btn-cancel-pwd').addEventListener('click', () => {
+      document.getElementById('password-modal').classList.add('hidden');
+      document.getElementById('admin-password-input').value = '';
+    });
+
+    document.getElementById('btn-submit-pwd').addEventListener('click', () => {
+      const pwd = document.getElementById('admin-password-input').value;
+      if (pwd === 'lmps0309') {
+        isAdmin = true;
+        document.getElementById('password-modal').classList.add('hidden');
+        document.getElementById('admin-password-input').value = '';
+        showToast('成功登入後台句型庫！', true);
+        openAdminTab();
+      } else {
+        showToast('密碼錯誤，請重新輸入。');
+      }
+    });
+
+    document.getElementById('admin-password-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('btn-submit-pwd').click();
+    });
+
+    // 刪除確認彈窗
+    document.getElementById('btn-cancel-delete').addEventListener('click', () => {
+      pendingDeleteId = null;
+      document.getElementById('confirm-modal').classList.add('hidden');
+    });
+
+    document.getElementById('btn-confirm-delete').addEventListener('click', async () => {
+      if (!pendingDeleteId) return;
+      try {
+        await removeItem(pendingDeleteId);
+        showToast('已刪除該句型', true);
+      } catch (err) {
+        console.error('刪除失敗', err);
+        showToast('刪除失敗，請稍後再試');
+      } finally {
+        pendingDeleteId = null;
+        document.getElementById('confirm-modal').classList.add('hidden');
+      }
+    });
+
+    // 圖片上傳與清除
+    document.getElementById('input-image').addEventListener('change', async function(e) {
+      const file = e.target.files[0];
+      if (file) {
+        try {
+          uploadedImageUrl = await resizeImage(file, 400);
+          document.getElementById('image-preview').src = uploadedImageUrl;
+          document.getElementById('image-preview-container').classList.remove('hidden');
+        } catch (err) {
+          console.error('圖片處理失敗', err);
+          showToast('圖片讀取失敗，請更換圖片再試');
+        }
+      }
+    });
+
+    document.getElementById('btn-clear-image').addEventListener('click', () => {
+      uploadedImageUrl = '';
+      document.getElementById('input-image').value = '';
+      document.getElementById('image-preview').src = '';
+      document.getElementById('image-preview-container').classList.add('hidden');
+    });
+
+    // 新增／編輯句型表單提交
+    document.getElementById('sentence-form').addEventListener('submit', async function(e) {
+      e.preventDefault();
+      const editId = document.getElementById('edit-sentence-id').value;
+      const grade = document.getElementById('input-grade').value;
+      const semester = document.getElementById('input-semester').value;
+      const unit = document.getElementById('input-unit').value.trim();
+      const pattern = document.getElementById('input-pattern').value.trim();
+      const english = document.getElementById('input-english').value.trim();
+      const chinese = document.getElementById('input-chinese').value.trim();
+      const prompt = document.getElementById('input-prompt').value.trim();
+
+      if (!unit || !english) {
+        showToast('請至少填寫「單元」與「英文正確句型解答」！');
+        return;
+      }
+
+      const item = {
+        id: editId || Date.now().toString(),
+        grade,
+        semester,
+        unit,
+        pattern,
+        english,
+        chinese,
+        prompt,
+        image: uploadedImageUrl || ''
+      };
+
+      try {
+        await persistItem(item);
+        showToast(editId ? '句型已更新成功！' : '句型已新增至題庫！', true);
+        resetSentenceForm();
+      } catch (err) {
+        console.error('儲存句型失敗', err);
+        showToast('儲存失敗，請檢查連線或瀏覽器空間');
+      }
+    });
+
+    document.getElementById('btn-cancel-edit').addEventListener('click', resetSentenceForm);
+
+    // 後台搜尋、範例載入與 JSON 備份匯入
+    document.getElementById('admin-search').addEventListener('input', renderAdminTable);
+    document.getElementById('btn-load-demo').addEventListener('click', loadDemoSentences);
+
+    document.getElementById('btn-export-json').addEventListener('click', () => {
+      if (sentenceBank.length === 0) {
+        showToast('目前題庫為空，沒有可匯出的資料');
+        return;
+      }
+      const blob = new Blob([JSON.stringify(sentenceBank, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `efl-sentence-bank-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('已匯出句型題庫 JSON 備份檔！', true);
+    });
+
+    document.getElementById('input-import-json').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const imported = JSON.parse(text);
+        if (!Array.isArray(imported)) throw new Error('格式錯誤');
+
+        let count = 0;
+        for (const row of imported) {
+          if (row && row.english && row.unit) {
+            await persistItem({
+              id: row.id ? String(row.id) : (Date.now() + count).toString(),
+              grade: row.grade || '三年級',
+              semester: row.semester || '上學期',
+              unit: String(row.unit),
+              pattern: row.pattern || '',
+              english: String(row.english),
+              chinese: row.chinese || '',
+              prompt: row.prompt || '',
+              image: row.image || ''
+            });
+            count++;
+          }
+        }
+        showToast(`成功匯入 ${count} 筆句型資料！`, true);
+      } catch (err) {
+        console.error('匯入 JSON 失敗', err);
+        showToast('匯入失敗：請確認檔案為正確的 JSON 題庫格式');
+      } finally {
+        e.target.value = '';
+      }
+    });
+
+    // 前端考卷設定變更監聽
+    ['filter-grade', 'filter-semester', 'filter-unit', 'filter-count'].forEach(id => {
+      document.getElementById(id).addEventListener('change', () => generateQuiz(true));
+    });
+
+    // 變更排版與顯示選項時，不重新抽題直接更新預覽
+    document.querySelectorAll('input[name="quizMode"], input[name="lineStyle"]').forEach(el => {
+      el.addEventListener('change', renderQuizPreview);
+    });
+
+    ['line-rows', 'per-page', 'opt-show-chinese', 'opt-show-image', 'opt-answer-key'].forEach(id => {
+      document.getElementById(id).addEventListener('change', renderQuizPreview);
+    });
+
+    document.getElementById('custom-quiz-title').addEventListener('input', renderQuizPreview);
+
+    // 切換「重組字首大寫提示」時更新重組字串
+    document.getElementById('opt-keep-caps').addEventListener('change', () => {
+      const keepCaps = document.getElementById('opt-keep-caps').checked;
+      currentQuiz = currentQuiz.map(item => ({
+        ...item,
+        _scrambled: buildUnscrambleTokens(item.english, keepCaps)
+      }));
+      renderQuizPreview();
+    });
+
+    // 手動點擊隨機出題
+    document.getElementById('btn-generate').addEventListener('click', () => generateQuiz(true));
+
+    // 列印按鈕
+    document.getElementById('btn-print').addEventListener('click', () => window.print());
+  </script>
+</body>
+</html>
